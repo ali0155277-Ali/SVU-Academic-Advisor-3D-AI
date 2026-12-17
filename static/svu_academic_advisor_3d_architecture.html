@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SVU / SVNU Academic Advisor — 3D Architecture</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #070b14; font-family: 'Cairo', sans-serif; color: #f8fafc;
+    }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .glass {
+      background: rgba(11, 18, 33, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    }
+    .pill-btn {
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .pill-btn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(56, 189, 248, 0.65);
+      background: rgba(30, 41, 59, 0.9);
+    }
+    .pill-btn.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(16, 185, 129, 0.25));
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 14px rgba(16, 185, 129, 0.35); }
+      50% { box-shadow: 0 0 26px rgba(56, 189, 248, 0.7); }
+    }
+    .live-glow { animation: pulseGlow 2.2s infinite; }
+    /* Custom scrollbar for mobile preset strip */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Viewport Container -->
+  <div id="canvas-container" class="fixed inset-0 w-full h-full"></div>
+
+  <!-- Top Header HUD -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <div class="glass rounded-2xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-emerald-400 to-violet-500 flex items-center justify-center text-slate-950 font-extrabold text-sm shadow-lg">
+        3D
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white">SVU / SVNU Academic Advisor</h1>
+          <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">9 FACULTIES</span>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-400 mt-0.5">
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-amber-400 inline-block"></i> PDFs</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-purple-400 inline-block"></i> Offline KB</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></i> Vault</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-sky-400 inline-block"></i> GraphRAG</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-rose-400 inline-block"></i> FastAPI</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Controls -->
+    <div class="glass rounded-2xl p-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <button id="btn-simulate" class="pill-btn live-glow px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+        <span>Simulate Query</span>
+      </button>
+      <button id="btn-rotate" class="pill-btn px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer">
+        Auto-Rotate: ON
+      </button>
+      <button id="btn-reset" class="pill-btn px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer">
+        Reset
+      </button>
+    </div>
+  </header>
+
+  <!-- Hover Tooltip Badge -->
+  <div id="hover-tooltip" class="fixed z-30 pointer-events-none hidden glass rounded-xl px-3 py-1.5 text-xs font-bold text-white border border-sky-400/50 shadow-xl transform -translate-x-1/2 -translate-y-full">
+    <span id="hover-title"></span>
+  </div>
+
+  <!-- Inspector Side HUD Card (Click on any 3D Node or Faculty Pod) -->
+  <aside id="inspector-card" class="fixed top-20 right-3 z-20 w-80 max-w-[calc(100vw-1.5rem)] glass rounded-2xl p-4 hidden transition-all duration-200">
+    <div class="flex items-start justify-between gap-2 border-b border-slate-700/70 pb-3">
+      <div class="flex items-center gap-2.5">
+        <div id="insp-icon" class="w-10 h-10 rounded-xl flex items-center justify-center text-lg font-bold shrink-0"></div>
+        <div>
+          <span id="insp-stage" class="mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full"></span>
+          <h2 id="insp-title-ar" class="text-sm font-extrabold text-white mt-1 leading-snug"></h2>
+          <p id="insp-title-en" class="mono text-[11px] text-slate-400"></p>
+        </div>
+      </div>
+      <button id="btn-close-insp" class="w-7 h-7 rounded-lg bg-slate-800/80 hover:bg-rose-500/30 text-slate-300 hover:text-white flex items-center justify-center text-xs cursor-pointer">✕</button>
+    </div>
+
+    <!-- Visual Tech & Files Pills -->
+    <div class="mt-3">
+      <div class="mono text-[10px] text-slate-400 uppercase mb-1.5">Artifacts & Stack</div>
+      <div id="insp-pills" class="flex flex-wrap gap-1.5"></div>
+    </div>
+
+    <!-- Mini Visual Pipeline Diagram: Input -> Process -> Output -->
+    <div class="mt-3 bg-slate-950/60 rounded-xl p-2.5 border border-slate-800">
+      <div class="mono text-[10px] text-slate-400 uppercase mb-2">Data Flow</div>
+      <div class="flex items-center justify-between gap-1 text-center text-[11px] font-bold">
+        <div id="insp-in" class="flex-1 bg-slate-900 border border-slate-700/80 rounded-lg py-1.5 px-1 text-amber-300 truncate"></div>
+        <span class="text-sky-400 font-bold">➔</span>
+        <div id="insp-proc" class="flex-1 bg-slate-900 border border-sky-500/40 rounded-lg py-1.5 px-1 text-sky-300 truncate"></div>
+        <span class="text-emerald-400 font-bold">➔</span>
+        <div id="insp-out" class="flex-1 bg-slate-900 border border-emerald-500/40 rounded-lg py-1.5 px-1 text-emerald-300 truncate"></div>
+      </div>
+    </div>
+
+    <!-- Trace Button -->
+    <button id="btn-trace-node" class="mt-3 w-full py-2 rounded-xl bg-gradient-to-r from-sky-500/30 to-emerald-500/30 hover:from-sky-500/50 hover:to-emerald-500/50 border border-sky-400/50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition">
+      <span>⚡ Trace Data Flow Through Node</span>
+    </button>
+  </aside>
+
+  <!-- Live Simulation Status Banner -->
+  <div id="sim-banner" class="fixed top-20 left-1/2 transform -translate-x-1/2 z-20 hidden glass rounded-full px-4 py-1.5 border border-emerald-400/50 flex items-center gap-2 text-xs font-bold text-emerald-200 pointer-events-none">
+    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+    <span id="sim-step-text">Tracing Live Request...</span>
+  </div>
+
+  <!-- Bottom Camera View Presets Bar -->
+  <nav class="fixed bottom-3 left-3 right-3 z-20 flex justify-center pointer-events-none">
+    <div class="glass rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto max-w-full no-scrollbar pointer-events-auto">
+      <button data-preset="full" class="preset-btn pill-btn active px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        🌐 Full Architecture
+      </button>
+      <button data-preset="stage1" class="preset-btn pill-btn px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        1. PDF & OCR
+      </button>
+      <button data-preset="stage2" class="preset-btn pill-btn px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        2. KB Pipeline
+      </button>
+      <button data-preset="stage3" class="preset-btn pill-btn px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        3. 9 Faculties Vault
+      </button>
+      <button data-preset="stage4" class="preset-btn pill-btn px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        4. Agent & GraphRAG
+      </button>
+      <button data-preset="stage5" class="preset-btn pill-btn px-3 py-2 rounded-xl border border-transparent text-slate-300 text-xs font-bold whitespace-nowrap cursor-pointer">
+        5. FastAPI & UI
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    window.onload = function () {
+      // ==========================================
+      // 1. SCENE, CAMERA, RENDERER & CONTROLS
+      // ==========================================
+      const container = document.getElementById("canvas-container");
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x070b14);
+      scene.fog = new THREE.FogExp2(0x070b14, 0.0115);
+
+      const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 300);
+      const defaultCamPos = new THREE.Vector3(0, 26, 54);
+      const defaultTarget = new THREE.Vector3(0, 2.5, 0);
+      camera.position.copy(defaultCamPos);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI * 0.48;
+      controls.minDistance = 10;
+      controls.maxDistance = 105;
+      controls.target.copy(defaultTarget);
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 0.45;
+
+      // ==========================================
+      // 2. LIGHTING & CYBER GRID FLOOR
+      // ==========================================
+      scene.add(new THREE.AmbientLight(0x94a3b8, 0.7));
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+      dirLight.position.set(22, 42, 28);
+      scene.add(dirLight);
+
+      const pLightCyan = new THREE.PointLight(0x38bdf8, 1.8, 70);
+      pLightCyan.position.set(16, 14, 6);
+      scene.add(pLightCyan);
+
+      const pLightEmerald = new THREE.PointLight(0x10b981, 1.8, 70);
+      pLightEmerald.position.set(0, 12, -2);
+      scene.add(pLightEmerald);
+
+      const pLightViolet = new THREE.PointLight(0xa855f7, 1.6, 65);
+      pLightViolet.position.set(-22, 14, -4);
+      scene.add(pLightViolet);
+
+      // Floor Grid + Subtle Glow Plane
+      const gridHelper = new THREE.GridHelper(130, 52, 0x1e293b, 0x0f172a);
+      gridHelper.position.y = -2.2;
+      scene.add(gridHelper);
+
+      const floorGeo = new THREE.PlaneGeometry(130, 130);
+      const floorMat = new THREE.MeshBasicMaterial({ color: 0x060a12, transparent: true, opacity: 0.85 });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.y = -2.25;
+      scene.add(floorMesh);
+
+      // Floating Starfield / Data Dust
+      const starCount = 420;
+      const starPositions = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount * 3; i += 3) {
+        starPositions[i] = (Math.random() - 0.5) * 140;
+        starPositions[i + 1] = Math.random() * 48 - 1;
+        starPositions[i + 2] = (Math.random() - 0.5) * 140;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+      const starMat = new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.25, transparent: true, opacity: 0.45 });
+      scene.add(new THREE.Points(starGeo, starMat));
+
+      // ==========================================
+      // 3. CANVAS SPRITE BADGE GENERATOR (CRISP BILINGUAL LABELS)
+      // ==========================================
+      function createLabelSprite(titleAr, tagEn, accentHex, scaleW = 7.4, scaleH = 2.1) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 180;
+        const ctx = canvas.getContext("2d");
+
+        // Rounded glass pill background
+        const r = 28;
+        ctx.fillStyle = "rgba(9, 14, 26, 0.88)";
+        ctx.beginPath();
+        ctx.moveTo(r, 8);
+        ctx.lineTo(canvas.width - r, 8);
+        ctx.quadraticCurveTo(canvas.width - 8, 8, canvas.width - 8, r);
+        ctx.lineTo(canvas.width - 8, canvas.height - r);
+        ctx.quadraticCurveTo(canvas.width - 8, canvas.height - 8, canvas.width - r, canvas.height - 8);
+        ctx.lineTo(r, canvas.height - 8);
+        ctx.quadraticCurveTo(8, canvas.height - 8, 8, canvas.height - r);
+        ctx.lineTo(8, r);
+        ctx.quadraticCurveTo(8, 8, r, 8);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glowing border
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = accentHex;
+        ctx.stroke();
+
+        // Top accent bar
+        ctx.fillStyle = accentHex;
+        ctx.fillRect(48, 8, canvas.width - 96, 6);
+
+        // Arabic Primary Title
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 36px Cairo, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(titleAr, canvas.width / 2, 68);
+
+        // English Technical Tag
+        ctx.fillStyle = accentHex;
+        ctx.font = "bold 24px 'JetBrains Mono', monospace";
+        ctx.fillText(tagEn, canvas.width / 2, 128);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.minFilter = THREE.LinearFilter;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(scaleW, scaleH, 1);
+        return sprite;
+      }
+
+      // ==========================================
+      // 4. ARCHITECTURE NODES & 9 FACULTY PODS DATA
+      // ==========================================
+      const interactables = [];
+      const animatedMeshes = [];
+      const nodePositions = {};
+
+      const FACULTIES_9 = [
+        { id: "svnu_fci", ar: "الحاسبات والذكاء الاصطناعي", en: "svnu_fci • Credit Hours", sys: "Credit Hours (144 CH)" },
+        { id: "svnu_medicine", ar: "الطب والجراحة MBBCh", en: "svnu_medicine • Competency", sys: "Credit Points + Competency" },
+        { id: "svu_dentistry_ug", ar: "طب الأسنان بكالوريوس B.D.S", en: "svu_dentistry_ug • 5-Yr Annual", sys: "Annual Years (5 Yrs • 60%/30%)" },
+        { id: "svu_dentistry_pg", ar: "طب الأسنان دراسات عليا", en: "svu_dentistry_pg • Postgrad CH", sys: "Postgraduate Credit Hours" },
+        { id: "svnu_pharmacy", ar: "كلية الصيدلة", en: "svnu_pharmacy • Credit Hours", sys: "Credit Hours (PharmD)" },
+        { id: "svnu_physical_therapy", ar: "العلاج الطبيعي", en: "svnu_physical_therapy • CH", sys: "Credit Hours" },
+        { id: "svu_nursing", ar: "التمريض بقنا", en: "svu_nursing • Semester Years", sys: "Semester Years" },
+        { id: "svnu_business", ar: "العلوم الإدارية والمالية", en: "svnu_business • Credit Hours", sys: "Credit Hours" },
+        { id: "svnu_alsun_fr", ar: "الألسن - اللغة الفرنسية", en: "svnu_alsun_fr • Credit Hours", sys: "Credit Hours" },
+      ];
+
+      function registerNode(id, mesh, meta, focusPos, focusTarget) {
+        mesh.userData = { id, meta, focusPos, focusTarget };
+        interactables.push(mesh);
+        nodePositions[id] = mesh.position.clone();
+      }
+
+      // Helper to create glowing wireframe core + inner solid
+      function createTechBlock(geo, colorHex, emissiveHex, opacity = 0.85) {
+        const group = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: emissiveHex,
+          emissiveIntensity: 0.45,
+          roughness: 0.25,
+          metalness: 0.7,
+          transparent: true,
+          opacity,
+        });
+        const core = new THREE.Mesh(geo, mat);
+        group.add(core);
+
+        const edges = new THREE.EdgesGeometry(geo);
+        const line = new THREE.LineSegments(
+          edges,
+          new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
+        );
+        group.add(line);
+        return { group, core, mat };
+      }
+
+      // ------------------------------------------
+      // STAGE 1: RAW BYLAW PDFs (X = -32)
+      // ------------------------------------------
+      const pdfGroup = new THREE.Group();
+      pdfGroup.position.set(-32, 2.5, 0);
+      scene.add(pdfGroup);
+
+      // 9 stacked document slabs representing text & scanned PDFs
+      for (let i = 0; i < 9; i++) {
+        const slabGeo = new THREE.BoxGeometry(4.4, 0.36, 5.6);
+        const isScanned = i === 1 || i === 5 || i === 7;
+        const col = isScanned ? 0xf97316 : 0xf59e0b;
+        const { group: slab } = createTechBlock(slabGeo, col, 0xb45309, 0.88);
+        slab.position.set((i % 2 === 0 ? -0.18 : 0.18), (i - 4) * 0.62, (i % 3 - 1) * 0.22);
+        slab.rotation.y = (i - 4) * 0.04;
+        pdfGroup.add(slab);
+      }
+      const pdfHitBox = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 6.8, 6.6),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      pdfGroup.add(pdfHitBox);
+      const pdfLabel = createLabelSprite("لوائح الكليات الخام (9 PDFs)", "Layer 1 • Raw Regulations", "#f59e0b");
+      pdfLabel.position.set(0, 5.4, 0);
+      pdfGroup.add(pdfLabel);
+
+      registerNode(
+        "raw_pdfs",
+        pdfHitBox,
+        {
+          icon: "📄",
+          stage: "STAGE 1 • INPUT SOURCES",
+          badgeColor: "bg-amber-500/20 text-amber-300 border border-amber-400/40",
+          iconBg: "bg-amber-500/20 text-amber-300 border border-amber-400/40",
+          titleAr: "ملفات اللوائح الجامعية الخام",
+          titleEn: "9 Faculties Raw Bylaw PDFs",
+          pills: ["bylaw.pdf (x9)", "Digital Text PDFs", "Scanned Image PDFs", "SVU & SVNU"],
+          flowIn: "9 PDFs",
+          flowProc: "Page Stream",
+          flowOut: "Raw Pages",
+        },
+        new THREE.Vector3(-26, 12, 18),
+        new THREE.Vector3(-32, 2.5, 0)
+      );
+      nodePositions["raw_pdfs"] = pdfGroup.position.clone();
+
+      // ------------------------------------------
+      // STAGE 2: OFFLINE KB ENGINEERING (X = -17)
+      // ------------------------------------------
+      // Node 2A: PyMuPDF + Vision OCR (Z = -7)
+      const ocrPos = new THREE.Vector3(-17, 2.8, -7.5);
+      const { group: ocrMesh, core: ocrCore } = createTechBlock(
+        new THREE.OctahedronGeometry(2.5, 0),
+        0xc084fc,
+        0x7e22ce,
+        0.88
+      );
+      ocrMesh.position.copy(ocrPos);
+      scene.add(ocrMesh);
+      animatedMeshes.push({ mesh: ocrCore, rotY: 0.012, floatOffset: 0 });
+
+      const ocrLabel = createLabelSprite("استخراج النصوص والـ OCR", "PyMuPDF + Vision OCR", "#c084fc");
+      ocrLabel.position.set(0, 4.2, 0);
+      ocrMesh.add(ocrLabel);
+
+      registerNode(
+        "ocr_engine",
+        ocrCore,
+        {
+          icon: "👁️",
+          stage: "STAGE 2A • PARSING & OCR",
+          badgeColor: "bg-purple-500/20 text-purple-300 border border-purple-400/40",
+          iconBg: "bg-purple-500/20 text-purple-300 border border-purple-400/40",
+          titleAr: "محرك القراءة الضوئية والنصوص",
+          titleEn: "PyMuPDF + Gemini Vision OCR",
+          pills: ["PyMuPDF (fitz)", "Auto Scan Detector", "DPI 130 Batches", "Page Markers"],
+          flowIn: "Raw PDF",
+          flowProc: "Text / Vision",
+          flowOut: "Indexed Pages",
+        },
+        new THREE.Vector3(-12, 11, 8),
+        ocrPos.clone()
+      );
+      nodePositions["ocr_engine"] = ocrPos.clone();
+
+      // Node 2B: build_faculties_data.py (Z = +7.5)
+      const builderPos = new THREE.Vector3(-17, 2.8, 7.5);
+      const { group: builderMesh, core: builderCore } = createTechBlock(
+        new THREE.DodecahedronGeometry(2.5, 0),
+        0xa855f7,
+        0x6b21a8,
+        0.9
+      );
+      builderMesh.position.copy(builderPos);
+      scene.add(builderMesh);
+      animatedMeshes.push({ mesh: builderCore, rotY: -0.01, floatOffset: 1.5 });
+
+      const builderLabel = createLabelSprite("مهندس بناء المعرفة", "build_faculties_data.py", "#a855f7");
+      builderLabel.position.set(0, 4.2, 0);
+      builderMesh.add(builderLabel);
+
+      registerNode(
+        "kb_builder",
+        builderCore,
+        {
+          icon: "⚙️",
+          stage: "STAGE 2B • KB EXTRACTION",
+          badgeColor: "bg-purple-500/20 text-purple-300 border border-purple-400/40",
+          iconBg: "bg-purple-500/20 text-purple-300 border border-purple-400/40",
+          titleAr: "محول اللوائح إلى قاعدة معرفة",
+          titleEn: "Gemini 2.5 Flash KB Pipeline",
+          pills: ["5,500-Char Chunks", "JSON Salvage", "Prereq Graph", "Article Structuring"],
+          flowIn: "Pages",
+          flowProc: "Gemini Flash",
+          flowOut: "3 KB Files",
+        },
+        new THREE.Vector3(-12, 11, 22),
+        builderPos.clone()
+      );
+      nodePositions["kb_builder"] = builderPos.clone();
+
+      // ------------------------------------------
+      // STAGE 3: 9 ISOLATED FACULTY KB VAULT (X = 0, Curved Arc)
+      // ------------------------------------------
+      const vaultCenter = new THREE.Vector3(0, 0, 0);
+      // Vault Base Ring Platform
+      const ringGeo = new THREE.RingGeometry(11.5, 13.8, 48);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.22,
+      });
+      const vaultRing = new THREE.Mesh(ringGeo, ringMat);
+      vaultRing.rotation.x = -Math.PI / 2;
+      vaultRing.position.y = -2.1;
+      scene.add(vaultRing);
+
+      const vaultBanner = createLabelSprite("مخزن المعرفة المعزول (9 كليات)", "data/faculties/ • 3 Artifacts / Pod", "#10b981", 9.2, 2.4);
+      vaultBanner.position.set(0, 9.2, 0);
+      scene.add(vaultBanner);
+
+      const podMeshes = {};
+      FACULTIES_9.forEach((fac, idx) => {
+        // Arrange 9 pods in a 3x3 elevated holographic matrix at X = -2..+2, Z = -12..+12
+        const colIdx = idx % 3;       // 0, 1, 2 -> Z spacing
+        const rowIdx = Math.floor(idx / 3); // 0, 1, 2 -> X & Y tiers
+        const px = (rowIdx - 1) * 4.4;
+        const pz = (colIdx - 1) * 8.4;
+        const py = 1.6 + (1 - Math.abs(rowIdx - 1)) * 0.8;
+
+        const podPos = new THREE.Vector3(px, py, pz);
+        const isDentistry = fac.id.includes("dentistry");
+        const podColor = isDentistry ? 0x38bdf8 : 0x10b981;
+        const podEmissive = isDentistry ? 0x0284c7 : 0x047857;
+
+        const podGroup = new THREE.Group();
+        podGroup.position.copy(podPos);
+        scene.add(podGroup);
+
+        // Hexagonal Pod Shell
+        const hexGeo = new THREE.CylinderGeometry(1.75, 1.75, 2.6, 6);
+        const { group: shell, core: podCore, mat: podMat } = createTechBlock(hexGeo, podColor, podEmissive, 0.82);
+        podGroup.add(shell);
+
+        // 3 Mini Artifact Plates orbiting/stacked inside each pod (bylaw.json, bylaw_ar.md, prompt_config.json)
+        const artColors = [0x38bdf8, 0xa855f7, 0xf59e0b];
+        for (let a = 0; a < 3; a++) {
+          const plate = new THREE.Mesh(
+            new THREE.BoxGeometry(2.1, 0.16, 2.1),
+            new THREE.MeshBasicMaterial({ color: artColors[a], transparent: true, opacity: 0.9 })
+          );
+          plate.position.y = (a - 1) * 0.65;
+          podGroup.add(plate);
+        }
+
+        const podLabel = createLabelSprite(fac.ar, fac.id, isDentistry ? "#38bdf8" : "#10b981", 5.8, 1.65);
+        podLabel.position.set(0, 2.65, 0);
+        podGroup.add(podLabel);
+
+        animatedMeshes.push({ mesh: shell, rotY: 0.008, floatOffset: idx * 0.6 });
+
+        registerNode(
+          fac.id,
+          podCore,
+          {
+            icon: "🏛️",
+            stage: "STAGE 3 • ISOLATED FACULTY KB",
+            badgeColor: "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40",
+            iconBg: "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40",
+            titleAr: fac.ar,
+            titleEn: `${fac.id} • ${fac.sys}`,
+            pills: ["bylaw.json", "bylaw_ar.md", "prompt_config.json", fac.sys],
+            flowIn: "bylaw.pdf",
+            flowProc: "Isolated KB",
+            flowOut: "Graph + Rules",
+          },
+          new THREE.Vector3(px + 2, py + 8.5, pz + 12),
+          podPos.clone()
+        );
+        nodePositions[fac.id] = podPos.clone();
+        podMeshes[fac.id] = { group: podGroup, mat: podMat, baseEmissive: podEmissive };
+      });
+
+      // ------------------------------------------
+      // STAGE 4: RUNTIME AI & GRAPHRAG ENGINE (X = +18)
+      // ------------------------------------------
+      // 4A: Faculty Isolation Router (X = +15, Z = 0)
+      const routerPos = new THREE.Vector3(14.5, 3.0, 0);
+      const { group: routerMesh, core: routerCore } = createTechBlock(
+        new THREE.TorusKnotGeometry(1.55, 0.42, 64, 12),
+        0x38bdf8,
+        0x0369a1,
+        0.9
+      );
+      routerMesh.position.copy(routerPos);
+      scene.add(routerMesh);
+      animatedMeshes.push({ mesh: routerCore, rotY: 0.015, floatOffset: 0.8 });
+
+      const routerLabel = createLabelSprite("موجه عزل الكليات", "Faculty Isolation Router", "#38bdf8");
+      routerLabel.position.set(0, 4.1, 0);
+      routerMesh.add(routerLabel);
+
+      registerNode(
+        "faculty_router",
+        routerCore,
+        {
+          icon: "🛡️",
+          stage: "STAGE 4A • DOMAIN ISOLATION",
+          badgeColor: "bg-sky-500/20 text-sky-300 border border-sky-400/40",
+          iconBg: "bg-sky-500/20 text-sky-300 border border-sky-400/40",
+          titleAr: "بوابة عزل الكليات ومنع التداخل",
+          titleEn: "Faculty Isolation Router",
+          pills: ["faculty_id Lock", "Zero Cross-Talk", "Dynamic Config", "System Prompt"],
+          flowIn: "faculty_id",
+          flowProc: "Namespace Lock",
+          flowOut: "1 Active KB",
+        },
+        new THREE.Vector3(18, 12, 16),
+        routerPos.clone()
+      );
+      nodePositions["faculty_router"] = routerPos.clone();
+
+      // 4B: advisor_core.py (X = +22, Z = -7.5)
+      const corePos = new THREE.Vector3(22, 2.8, -7.5);
+      const { group: coreMesh, core: coreInner } = createTechBlock(
+        new THREE.IcosahedronGeometry(2.3, 0),
+        0x0ea5e9,
+        0x075985,
+        0.88
+      );
+      coreMesh.position.copy(corePos);
+      scene.add(coreMesh);
+      animatedMeshes.push({ mesh: coreInner, rotY: -0.012, floatOffset: 1.2 });
+
+      const coreLabel = createLabelSprite("محرك الجراف والمعدل التراكمي", "advisor_core.py (Graph & GPA)", "#38bdf8");
+      coreLabel.position.set(0, 4.1, 0);
+      coreMesh.add(coreLabel);
+
+      registerNode(
+        "advisor_core",
+        coreInner,
+        {
+          icon: "🕸️",
+          stage: "STAGE 4B • GRAPHRAG & GPA",
+          badgeColor: "bg-sky-500/20 text-sky-300 border border-sky-400/40",
+          iconBg: "bg-sky-500/20 text-sky-300 border border-sky-400/40",
+          titleAr: "محرك المتطلبات وحساب المعدل",
+          titleEn: "advisor_core.py",
+          pills: ["Prereq Graph", "GPA / Annual Rules", "Transcript Parser", "Course Eligibility"],
+          flowIn: "bylaw.json",
+          flowProc: "Graph Traversal",
+          flowOut: "Valid Plan",
+        },
+        new THREE.Vector3(25, 11, 8),
+        corePos.clone()
+      );
+      nodePositions["advisor_core"] = corePos.clone();
+
+      // 4C: advisor_agent.py (X = +22, Z = +7.5)
+      const agentPos = new THREE.Vector3(22, 2.8, 7.5);
+      const { group: agentMesh, core: agentInner } = createTechBlock(
+        new THREE.BoxGeometry(3.4, 3.4, 3.4),
+        0x22d3ee,
+        0x0e7490,
+        0.88
+      );
+      agentMesh.position.copy(agentPos);
+      scene.add(agentMesh);
+      animatedMeshes.push({ mesh: agentInner, rotY: 0.011, floatOffset: 2.0 });
+
+      const agentLabel = createLabelSprite("المرشد الذكي الهجين", "advisor_agent.py (LangChain)", "#22d3ee");
+      agentLabel.position.set(0, 4.1, 0);
+      agentMesh.add(agentLabel);
+
+      registerNode(
+        "advisor_agent",
+        agentInner,
+        {
+          icon: "🧠",
+          stage: "STAGE 4C • HYBRID AI AGENT",
+          badgeColor: "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40",
+          iconBg: "bg-cyan-500/20 text-cyan-300 border border-cyan-400/40",
+          titleAr: "الوكيل الذكي للإرشاد الأكاديمي",
+          titleEn: "LangChain + Gemini Hybrid RAG",
+          pills: ["LangChain", "Gemini 2.5 Flash", "bylaw_ar.md Search", "Exact Citations"],
+          flowIn: "Articles + Graph",
+          flowProc: "LLM Reasoning",
+          flowOut: "Cited Answer",
+        },
+        new THREE.Vector3(25, 11, 22),
+        agentPos.clone()
+      );
+      nodePositions["advisor_agent"] = agentPos.clone();
+
+      // ------------------------------------------
+      // STAGE 5: FASTAPI & STUDENT INTERFACE (X = +34)
+      // ------------------------------------------
+      // 5A: FastAPI Server (X = +33, Z = -4.5)
+      const apiPos = new THREE.Vector3(33, 2.8, -4.5);
+      const { group: apiMesh, core: apiInner } = createTechBlock(
+        new THREE.CylinderGeometry(2.1, 2.1, 3.6, 16),
+        0xf43f5e,
+        0xbe123c,
+        0.88
+      );
+      apiMesh.position.copy(apiPos);
+      scene.add(apiMesh);
+      animatedMeshes.push({ mesh: apiInner, rotY: 0.01, floatOffset: 0.4 });
+
+      const apiLabel = createLabelSprite("خادم الواجهات البرمجية", "app.py (FastAPI Server)", "#f43f5e");
+      apiLabel.position.set(0, 4.1, 0);
+      apiMesh.add(apiLabel);
+
+      registerNode(
+        "fastapi_server",
+        apiInner,
+        {
+          icon: "🚀",
+          stage: "STAGE 5A • REST API GATEWAY",
+          badgeColor: "bg-rose-500/20 text-rose-300 border border-rose-400/40",
+          iconBg: "bg-rose-500/20 text-rose-300 border border-rose-400/40",
+          titleAr: "خادم FastAPI للربط الفوري",
+          titleEn: "app.py REST Endpoints",
+          pills: ["POST /ask", "GET /faculties", "POST /transcript", "CORS & JSON"],
+          flowIn: "HTTP JSON",
+          flowProc: "FastAPI Async",
+          flowOut: "Agent Reply",
+        },
+        new THREE.Vector3(37, 11, 12),
+        apiPos.clone()
+      );
+      nodePositions["fastapi_server"] = apiPos.clone();
+
+      // 5B: Student Chat & Transcript UI (X = +35, Z = +5.5)
+      const uiPos = new THREE.Vector3(35, 3.0, 5.5);
+      const { group: uiMesh, core: uiInner } = createTechBlock(
+        new THREE.BoxGeometry(1.0, 3.8, 5.4),
+        0xfb7185,
+        0x9f1239,
+        0.9
+      );
+      uiMesh.position.copy(uiPos);
+      uiMesh.rotation.y = -0.35;
+      scene.add(uiMesh);
+      animatedMeshes.push({ mesh: uiMesh, rotY: 0, floatOffset: 1.7 });
+
+      const uiLabel = createLabelSprite("واجهة الطالب والسجل الدراسي", "Student Chat & Transcript UI", "#fb7185");
+      uiLabel.position.set(0, 4.2, 0);
+      uiMesh.add(uiLabel);
+
+      registerNode(
+        "student_ui",
+        uiInner,
+        {
+          icon: "🎓",
+          stage: "STAGE 5B • STUDENT EXPERIENCE",
+          badgeColor: "bg-rose-500/20 text-rose-300 border border-rose-400/40",
+          iconBg: "bg-rose-500/20 text-rose-300 border border-rose-400/40",
+          titleAr: "منصة المحادثة وتحليل السجل",
+          titleEn: "Student Web Interface",
+          pills: ["Faculty Selector", "Transcript Upload", "Bilingual Chat", "Interactive Plan"],
+          flowIn: "Student Query",
+          flowProc: "UI + API Call",
+          flowOut: "Visual Advice",
+        },
+        new THREE.Vector3(41, 11, 18),
+        uiPos.clone()
+      );
+      nodePositions["student_ui"] = uiPos.clone();
+
+      // ==========================================
+      // 5. CURVED SPLINE PIPELINES & AMBIENT PARTICLES
+      // ==========================================
+      const ambientPackets = [];
+
+      function createPipeline(startVec, endVec, colorHex, arcHeight = 2.6, particleCount = 2) {
+        const mid = startVec.clone().lerp(endVec, 0.5);
+        mid.y += arcHeight;
+        const curve = new THREE.QuadraticBezierCurve3(startVec, mid, endVec);
+        const points = curve.getPoints(36);
+        const geo = new THREE.BufferGeometry().setFromPoints(points);
+        const mat = new THREE.LineBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.42,
+        });
+        const line = new THREE.Line(geo, mat);
+        scene.add(line);
+
+        for (let i = 0; i < particleCount; i++) {
+          const pMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.24, 12, 12),
+            new THREE.MeshBasicMaterial({ color: colorHex })
+          );
+          scene.add(pMesh);
+          ambientPackets.push({
+            mesh: pMesh,
+            curve,
+            t: i / particleCount,
+            speed: 0.0032 + Math.random() * 0.0015,
+          });
+        }
+        return curve;
+      }
+
+      // Connect Stage 1 -> Stage 2
+      createPipeline(nodePositions["raw_pdfs"], nodePositions["ocr_engine"], 0xf59e0b, 2.2, 2);
+      createPipeline(nodePositions["ocr_engine"], nodePositions["kb_builder"], 0xc084fc, 1.8, 2);
+
+      // Connect Stage 2 (KB Builder) -> All 9 Faculty Pods
+      FACULTIES_9.forEach((fac, i) => {
+        createPipeline(nodePositions["kb_builder"], nodePositions[fac.id], 0xa855f7, 2.2 + (i % 3) * 0.5, 1);
+        createPipeline(nodePositions[fac.id], nodePositions["faculty_router"], 0x10b981, 2.0 + (i % 3) * 0.5, 1);
+      });
+
+      // Connect Stage 4 -> Stage 5
+      createPipeline(nodePositions["faculty_router"], nodePositions["advisor_core"], 0x38bdf8, 1.8, 2);
+      createPipeline(nodePositions["faculty_router"], nodePositions["advisor_agent"], 0x22d3ee, 1.8, 2);
+      createPipeline(nodePositions["advisor_core"], nodePositions["advisor_agent"], 0x38bdf8, 1.5, 2);
+      createPipeline(nodePositions["advisor_agent"], nodePositions["fastapi_server"], 0xf43f5e, 2.2, 2);
+      createPipeline(nodePositions["fastapi_server"], nodePositions["student_ui"], 0xfb7185, 1.6, 2);
+
+      // ==========================================
+      // 6. INTERACTIVE LIVE QUERY SIMULATION
+      // ==========================================
+      let activeSim = null;
+      const simOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.65, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      const simHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(1.15, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+      );
+      simOrb.add(simHalo);
+      simOrb.visible = false;
+      scene.add(simOrb);
+
+      const simBanner = document.getElementById("sim-banner");
+      const simStepText = document.getElementById("sim-step-text");
+
+      function triggerLiveSimulation(targetFacultyId = null) {
+        const chosenFac = targetFacultyId && podMeshes[targetFacultyId]
+          ? FACULTIES_9.find(f => f.id === targetFacultyId)
+          : FACULTIES_9[Math.floor(Math.random() * FACULTIES_9.length)];
+
+        const waypoints = [
+          { pos: nodePositions["student_ui"], label: `1/6 Student Query (${chosenFac.id})` },
+          { pos: nodePositions["fastapi_server"], label: "2/6 POST /ask → FastAPI Gateway" },
+          { pos: nodePositions["faculty_router"], label: `3/6 Isolation Lock → ${chosenFac.id}` },
+          { pos: nodePositions[chosenFac.id], label: `4/6 Reading ${chosenFac.ar} KB` },
+          { pos: nodePositions["advisor_core"], label: "5/6 GraphRAG & Rules Check" },
+          { pos: nodePositions["advisor_agent"], label: "6/6 Cited Response → Student UI" },
+          { pos: nodePositions["student_ui"], label: "✅ Response Delivered!" },
+        ];
+
+        const segments = [];
+        for (let i = 0; i < waypoints.length - 1; i++) {
+          const p0 = waypoints[i].pos;
+          const p1 = waypoints[i + 1].pos;
+          const mid = p0.clone().lerp(p1, 0.5);
+          mid.y += 3.5;
+          segments.push({
+            curve: new THREE.QuadraticBezierCurve3(p0, mid, p1),
+            label: waypoints[i].label,
+          });
+        }
+
+        // Highlight chosen faculty pod
+        Object.entries(podMeshes).forEach(([fid, obj]) => {
+          obj.mat.emissiveIntensity = fid === chosenFac.id ? 1.35 : 0.35;
+        });
+
+        activeSim = {
+          segments,
+          segIdx: 0,
+          t: 0,
+          chosenFacId: chosenFac.id,
+        };
+        simOrb.visible = true;
+        simBanner.classList.remove("hidden");
+      }
+
+      // ==========================================
+      // 7. CAMERA SMOOTH TRANSITION & PRESETS
+      // ==========================================
+      let camAnim = null;
+
+      function focusCamera(targetPos, targetLookAt) {
+        camAnim = {
+          startPos: camera.position.clone(),
+          endPos: targetPos.clone(),
+          startLook: controls.target.clone(),
+          endLook: targetLookAt.clone(),
+          progress: 0,
+        };
+      }
+
+      const PRESETS = {
+        full: { pos: new THREE.Vector3(0, 26, 54), look: new THREE.Vector3(0, 2.5, 0) },
+        stage1: { pos: new THREE.Vector3(-30, 13, 22), look: new THREE.Vector3(-32, 2.5, 0) },
+        stage2: { pos: new THREE.Vector3(-15, 14, 24), look: new THREE.Vector3(-17, 2.8, 0) },
+        stage3: { pos: new THREE.Vector3(0, 17, 26), look: new THREE.Vector3(0, 2.0, 0) },
+        stage4: { pos: new THREE.Vector3(20, 14, 24), look: new THREE.Vector3(19, 2.8, 0) },
+        stage5: { pos: new THREE.Vector3(36, 13, 22), look: new THREE.Vector3(34, 2.8, 0) },
+      };
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const p = PRESETS[btn.dataset.preset];
+          if (p) focusCamera(p.pos, p.look);
+        });
+      });
+
+      // ==========================================
+      // 8. RAYCASTING (HOVER & CLICK INSPECTOR)
+      // ==========================================
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2();
+      let hoveredObj = null;
+      let selectedNodeId = null;
+
+      const tooltip = document.getElementById("hover-tooltip");
+      const hoverTitle = document.getElementById("hover-title");
+      const inspector = document.getElementById("inspector-card");
+
+      function openInspector(userData) {
+        const m = userData.meta;
+        selectedNodeId = userData.id;
+
+        const iconEl = document.getElementById("insp-icon");
+        iconEl.textContent = m.icon;
+        iconEl.className = `w-10 h-10 rounded-xl flex items-center justify-center text-lg font-bold shrink-0 ${m.iconBg}`;
+
+        const stageEl = document.getElementById("insp-stage");
+        stageEl.textContent = m.stage;
+        stageEl.className = `mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full ${m.badgeColor}`;
+
+        document.getElementById("insp-title-ar").textContent = m.titleAr;
+        document.getElementById("insp-title-en").textContent = m.titleEn;
+
+        const pillsEl = document.getElementById("insp-pills");
+        pillsEl.innerHTML = "";
+        m.pills.forEach((pill) => {
+          const span = document.createElement("span");
+          span.className = "mono text-[11px] px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700 text-slate-200";
+          span.textContent = pill;
+          pillsEl.appendChild(span);
+        });
+
+        document.getElementById("insp-in").textContent = m.flowIn;
+        document.getElementById("insp-proc").textContent = m.flowProc;
+        document.getElementById("insp-out").textContent = m.flowOut;
+
+        inspector.classList.remove("hidden");
+        focusCamera(userData.focusPos, userData.focusTarget);
+      }
+
+      function updatePointer(clientX, clientY) {
+        pointer.x = (clientX / window.innerWidth) * 2 - 1;
+        pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+      }
+
+      renderer.domElement.addEventListener("pointermove", (e) => {
+        updatePointer(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(interactables, false);
+
+        if (hits.length > 0) {
+          const hit = hits[0].object;
+          hoveredObj = hit;
+          document.body.style.cursor = "pointer";
+          hoverTitle.textContent = `${hit.userData.meta.icon} ${hit.userData.meta.titleAr}`;
+          tooltip.style.left = `${e.clientX}px`;
+          tooltip.style.top = `${e.clientY - 14}px`;
+          tooltip.classList.remove("hidden");
+        } else {
+          hoveredObj = null;
+          document.body.style.cursor = "grab";
+          tooltip.classList.add("hidden");
+        }
+      });
+
+      let downPos = { x: 0, y: 0 };
+      renderer.domElement.addEventListener("pointerdown", (e) => {
+        downPos = { x: e.clientX, y: e.clientY };
+      });
+
+      renderer.domElement.addEventListener("pointerup", (e) => {
+        const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+        if (dist > 6) return; // Ignore orbit drags
+        updatePointer(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(interactables, false);
+        if (hits.length > 0) {
+          openInspector(hits[0].object.userData);
+        }
+      });
+
+      // UI Button Bindings
+      document.getElementById("btn-close-insp").addEventListener("click", () => {
+        inspector.classList.add("hidden");
+      });
+
+      document.getElementById("btn-trace-node").addEventListener("click", () => {
+        triggerLiveSimulation(podMeshes[selectedNodeId] ? selectedNodeId : null);
+      });
+
+      document.getElementById("btn-simulate").addEventListener("click", () => {
+        triggerLiveSimulation();
+      });
+
+      const btnRotate = document.getElementById("btn-rotate");
+      btnRotate.addEventListener("click", () => {
+        controls.autoRotate = !controls.autoRotate;
+        btnRotate.textContent = `Auto-Rotate: ${controls.autoRotate ? "ON" : "OFF"}`;
+      });
+
+      document.getElementById("btn-reset").addEventListener("click", () => {
+        inspector.classList.add("hidden");
+        document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelector('[data-preset="full"]').classList.add("active");
+        focusCamera(defaultCamPos, defaultTarget);
+      });
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // ==========================================
+      // 9. MAIN ANIMATION LOOP
+      // ==========================================
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const elapsed = clock.getElapsedTime();
+
+        // Subtle rotation & floating motion for 3D nodes
+        animatedMeshes.forEach((item) => {
+          if (item.rotY) item.mesh.rotation.y += item.rotY;
+          item.mesh.position.y += Math.sin(elapsed * 1.8 + item.floatOffset) * 0.0022;
+        });
+
+        // Ambient data packets along curved splines
+        ambientPackets.forEach((pkt) => {
+          pkt.t += pkt.speed;
+          if (pkt.t > 1) pkt.t -= 1;
+          const pos = pkt.curve.getPoint(pkt.t);
+          pkt.mesh.position.copy(pos);
+        });
+
+        // Live Query Journey Animation
+        if (activeSim) {
+          const seg = activeSim.segments[activeSim.segIdx];
+          simStepText.textContent = seg.label;
+          activeSim.t += 0.024;
+          if (activeSim.t >= 1) {
+            activeSim.t = 0;
+            activeSim.segIdx++;
+            if (activeSim.segIdx >= activeSim.segments.length) {
+              setTimeout(() => {
+                simOrb.visible = false;
+                simBanner.classList.add("hidden");
+                Object.values(podMeshes).forEach((obj) => (obj.mat.emissiveIntensity = 0.45));
+              }, 900);
+              activeSim = null;
+            }
+          }
+          if (activeSim) {
+            const curSeg = activeSim.segments[activeSim.segIdx];
+            simOrb.position.copy(curSeg.curve.getPoint(activeSim.t));
+            simHalo.scale.setScalar(1 + Math.sin(elapsed * 12) * 0.25);
+          }
+        }
+
+        // Smooth camera interpolation on preset/node click
+        if (camAnim) {
+          camAnim.progress += 0.035;
+          const ease = 1 - Math.pow(1 - Math.min(camAnim.progress, 1), 3);
+          camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+          controls.target.lerpVectors(camAnim.startLook, camAnim.endLook, ease);
+          if (camAnim.progress >= 1) camAnim = null;
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    };
+  </script>
+</body>
+</html>
